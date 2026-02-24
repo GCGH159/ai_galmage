@@ -1,92 +1,170 @@
-from utils.openrouter_client import OpenRouterClient
+"""
+对话生成Agent - 使用DeepAgent理念重构
+
+提供对话生成功能，支持工具调用和记忆管理，支持流式输出
+"""
+from typing import Optional, List, Dict, Any, Generator
+from utils.llm_factory import get_llm_factory
+
 
 class DialogueAgent:
-    def __init__(self, api_key, model):
-        """
-        对话生成Agent初始化
-        
-        Args:
-            api_key (str): OpenRouter API密钥
-            model (str): 使用的模型名称
-        """
-        self.client = OpenRouterClient(api_key, model)
+    """
+    对话生成Agent
     
-    def generate_initial_story(self, background):
-        """
-        根据用户背景生成初始故事
-        
-        Args:
-            background (str): 用户输入的故事背景
-        
-        Returns:
-            str: 生成的初始故事
-        """
-        messages = [
-            {
-                "role": "system",
-                "content": "你是一个专业的文字冒险游戏编剧，擅长根据用户提供的背景生成引人入胜的故事。请根据以下背景生成一个精彩的初始故事场景，设置好主要角色和初始冲突。故事应该生动有趣，具有沉浸感，适合作为游戏的开场。"
-            },
-            {
-                "role": "user",
-                "content": f"故事背景：{background}"
-            }
-        ]
-        
-        return self.client.chat_completion(messages, temperature=0.8, max_tokens=1500)
+    使用DeepAgent理念，支持工具调用和记忆管理
+    """
     
-    def generate_next_scene(self, background, dialogue_history, user_choice):
+    def __init__(self):
         """
-        根据对话历史和用户选择生成下一个场景
+        初始化对话Agent
+        """
+        self.llm_factory = get_llm_factory()
+        self.memory: List[Dict[str, str]] = []
+    
+    def generate_initial_story(self, background: str = "") -> Generator[str, None, None]:
+        """
+        生成初始故事（流式输出）
         
         Args:
-            background (str): 故事背景
-            dialogue_history (list): 对话历史
-            user_choice (str): 用户的选择
+            background: 用户输入的故事背景（可选，现在使用固定故事）
         
-        Returns:
-            str: 生成的下一个场景
+        Yields:
+            str: 生成的初始故事片段
         """
-        # 准备历史对话文本
-        history_text = "\n".join([f"{msg['role']}: {msg['content']}" for msg in dialogue_history])
+        # 清除历史记忆
+        self.memory = []
         
         messages = [
             {
                 "role": "system",
-                "content": "你是一个专业的文字冒险游戏编剧，擅长根据对话历史和用户选择生成连续的故事场景。请根据以下背景、对话历史和用户选择，生成一个连贯的下一个故事场景。故事应该保持连贯性，根据用户选择产生合理的发展，并为后续情节埋下伏笔。"
-            },
-            {
-                "role": "user",
-                "content": f"故事背景：{background}\n\n对话历史：\n{history_text}\n\n用户选择：{user_choice}\n\n请生成下一个故事场景："
-            }
-        ]
-        
-        return self.client.chat_completion(messages, temperature=0.7, max_tokens=1500)
-    
-    def generate_branch_scene(self, background, dialogue_history, branch_count):
-        """
-        根据对话历史生成分支场景
-        
-        Args:
-            background (str): 故事背景
-            dialogue_history (list): 对话历史
-            branch_count (int): 当前分支计数
-        
-        Returns:
-            str: 生成的分支场景
-        """
-        # 准备历史对话文本
-        history_text = "\n".join([f"{msg['role']}: {msg['content']}" for msg in dialogue_history[-5:]])  # 只使用最近5条对话
-        
-        messages = [
-            {
-                "role": "system",
-                "content": "你是一个专业的文字冒险游戏编剧，擅长根据对话历史生成分支故事。现在需要根据当前对话历史生成一个分支场景，这个场景应该提供多个不同的发展方向，让玩家做出重要选择，从而影响故事的走向。分支场景应该具有转折性和重要性。"
-            },
-            {
-                "role": "user",
-                "content": f"故事背景：{background}\n\n最近的对话历史：\n{history_text}\n\n当前分支计数：{branch_count}\n\n请生成一个分支场景，这个场景应该有明显的转折，提供多个发展方向："
-            }
-        ]
-        
-        return self.client.chat_completion(messages, temperature=0.9, max_tokens=1500)
+                "content": """你是搞笑恋爱喜剧编剧。写"保安追爱记"开场。
 
+主角：李康，35岁保安队长，脑洞大，追爱方式离谱但真诚
+女主：林小美，28岁高冷业主，开保时捷
+
+风格：搞笑、抽象、无厘头、反转多、网络梗
+
+要求：写李康第一次见林小美的场景，展示他的"天才"追爱计划。内容要丰富详细，不要简短输出。"""
+            },
+            {
+                "role": "user",
+                "content": "请生成初始故事场景："
+            }
+        ]
+        
+        full_response = ""
+        for chunk in self.llm_factory.chat_stream(messages, temperature=0.9, max_tokens=1500):
+            full_response += chunk
+            yield chunk
+        
+        # 添加到记忆
+        self.memory.append({"role": "ai", "content": full_response})
+    
+    def generate_next_scene(self, dialogue_history: List[Dict[str, str]], 
+                           user_choice: str) -> Generator[str, None, None]:
+        """
+        根据对话历史和用户选择生成下一个场景（流式输出）
+        
+        Args:
+            dialogue_history: 对话历史记录
+            user_choice: 用户的选项选择
+        
+        Yields:
+            str: 生成的下一个场景片段
+        """
+        # 构建历史文本
+        history_text = "\n".join([
+            f"{msg['role']}: {msg['content']}" 
+            for msg in dialogue_history[-3:]
+        ])
+        
+        messages = [
+            {
+                "role": "system",
+                "content": """你是搞笑恋爱喜剧编剧，续写"保安追爱记"。
+
+主角：李康，保安，追高冷业主林小美
+风格：搞笑、抽象、无厘头、反转多、网络梗
+
+要求：根据用户选择生成后续场景，内容要丰富详细，不要简短输出。"""
+            },
+            {
+                "role": "user",
+                "content": f"历史：\n{history_text}\n\n选择：{user_choice}\n\n生成下一个场景："
+            }
+        ]
+        
+        full_response = ""
+        for chunk in self.llm_factory.chat_stream(messages, temperature=0.9, max_tokens=1500):
+            full_response += chunk
+            yield chunk
+        
+        # 添加到记忆
+        self.memory.append({"role": "ai", "content": full_response})
+    
+    def generate_branch_scene(self, dialogue_history: List[Dict[str, str]], 
+                             branch_count: int) -> Generator[str, None, None]:
+        """
+        生成分支场景（流式输出）
+        
+        Args:
+            dialogue_history: 对话历史记录
+            branch_count: 分支计数
+        
+        Yields:
+            str: 生成的分支场景片段
+        """
+        # 构建最近的历史文本
+        history_text = "\n".join([
+            f"{msg['role']}: {msg['content']}" 
+            for msg in dialogue_history[-2:]
+        ])
+        
+        messages = [
+            {
+                "role": "system",
+                "content": """你是搞笑恋爱喜剧编剧，写"保安追爱记"分支场景。
+
+主角：李康，保安，追高冷业主林小美
+风格：搞笑、抽象、无厘头、反转多、网络梗
+
+要求：写一个关键转折点，让李康面临重要选择。内容要丰富详细，不要简短输出。"""
+            },
+            {
+                "role": "user",
+                "content": f"历史：\n{history_text}\n\n生成分支场景："
+            }
+        ]
+        
+        full_response = ""
+        for chunk in self.llm_factory.chat_stream(messages, temperature=0.9, max_tokens=1500):
+            full_response += chunk
+            yield chunk
+        
+        # 添加到记忆
+        self.memory.append({"role": "ai", "content": full_response})
+    
+    def reset_memory(self):
+        """
+        重置对话记忆
+        """
+        self.memory = []
+    
+    def get_memory(self) -> List[Dict[str, str]]:
+        """
+        获取对话记忆
+        
+        Returns:
+            List[Dict[str, str]]: 对话记忆列表
+        """
+        return self.memory
+    
+    def add_to_memory(self, role: str, content: str):
+        """
+        添加内容到记忆
+        
+        Args:
+            role: 角色 ("user" 或 "ai")
+            content: 内容
+        """
+        self.memory.append({"role": role, "content": content})

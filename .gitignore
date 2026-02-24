@@ -32,11 +32,13 @@ ENV/
 *.swp
 *.swo
 *~
-
-# OS
 .DS_Store
 Thumbs.db
 
 # Project specific
-data/game_state.json
-test_dialog.py
+image.png
+.trae/
+
+# Node
+node_modules/
+frontend/node_modules/
