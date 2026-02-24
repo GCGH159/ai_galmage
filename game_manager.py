@@ -57,17 +57,9 @@ class GameManager:
         Args:
             options (list): 选项列表
         """
-        # 添加固定选项
-        fixed_options = [
-            "1. 自动选择（选择第一个）",
-            "2. 回车选择第一个选项"
-        ]
-        
-        # 合并自定义选项和固定选项
-        self.game_state["options"] = [
-            f"{i+3}. {option}" for i, option in enumerate(options)
-        ]
-        self.game_state["options"] = fixed_options + self.game_state["options"]
+        # 直接保存选项列表，不再添加固定选项
+        # 选项编号从1开始，用户可以直接输入数字选择
+        self.game_state["options"] = options
     
     def get_current_scene(self):
         """

@@ -1,53 +1,108 @@
-from utils.openrouter_client import OpenRouterClient
+"""
+选项生成Agent - 使用DeepAgent理念重构
+
+提供选项生成功能，支持工具调用和记忆管理
+"""
+from typing import Optional, List, Dict, Any
+from utils.llm_factory import get_llm_factory
+
 
 class OptionAgent:
-    def __init__(self, api_key, model):
-        """
-        选项生成Agent初始化
-        
-        Args:
-            api_key (str): OpenRouter API密钥
-            model (str): 使用的模型名称
-        """
-        self.client = OpenRouterClient(api_key, model)
+    """
+    选项生成Agent
     
-    def generate_options(self, scene):
+    使用DeepAgent理念，支持工具调用和记忆管理
+    """
+    
+    def __init__(self):
+        """
+        初始化选项Agent
+        """
+        self.llm_factory = get_llm_factory()
+        self.memory: List[Dict[str, str]] = []
+    
+    def generate_options(self, scene: str) -> List[str]:
         """
         根据当前场景生成选项
         
         Args:
-            scene (str): 当前场景描述
+            scene: 当前场景描述
         
         Returns:
-            list: 生成的选项列表
+            List[str]: 生成的选项列表
         """
         messages = [
             {
                 "role": "system",
-                "content": "你是一个专业的文字冒险游戏选项生成器，擅长根据当前场景生成多个有意义的选项。请根据以下场景生成3-5个合理的选项，这些选项应该能够推动故事发展，并且每个选项都应该有明显不同的后果。选项应该简洁明了，符合场景上下文。"
+                "content": """你是"保安追爱记"选项生成器。
+
+主角：李康，保安，追高冷业主林小美
+风格：搞笑、抽象、无厘头、网络梗
+
+要求：生成3-5个搞笑选项，每个选项要离谱但真诚，内容丰富有趣，不要简短输出。"""
             },
             {
                 "role": "user",
-                "content": f"当前场景：{scene}\n\n请生成3-5个选项，每个选项以简短的句子形式呈现，不要包含数字编号："
+                "content": f"场景：\n{scene}\n\n生成3-5个搞笑选项，每行一个："
             }
         ]
         
-        response = self.client.chat_completion(messages, temperature=0.7, max_tokens=500)
+        response = self.llm_factory.chat(messages, temperature=0.9, max_tokens=500)
         
-        # 解析生成的选项，提取纯文本选项
+        # 解析选项
         options = self._parse_options(response)
+        
+        # 添加到记忆
+        self.memory.append({"role": "ai", "content": response})
         
         return options
     
-    def _parse_options(self, response):
+    def generate_branch_options(self, scene: str, branch_count: int) -> List[str]:
         """
-        解析生成的选项，提取纯文本选项列表
+        为分支场景生成关键选项
         
         Args:
-            response (str): AI生成的响应内容
+            scene: 分支场景描述
+            branch_count: 分支计数
         
         Returns:
-            list: 纯文本选项列表
+            List[str]: 生成的分支选项列表
+        """
+        messages = [
+            {
+                "role": "system",
+                "content": """你是"保安追爱记"分支选项生成器。
+
+主角：李康，保安，追高冷业主林小美
+风格：搞笑、抽象、无厘头、网络梗
+
+要求：生成3-5个关键分支选项，每个选项代表不同故事走向，内容丰富有趣，不要简短输出。"""
+            },
+            {
+                "role": "user",
+                "content": f"场景：\n{scene}\n\n生成3-5个关键分支选项，每行一个："
+            }
+        ]
+        
+        response = self.llm_factory.chat(messages, temperature=0.9, max_tokens=500)
+        
+        # 解析选项
+        options = self._parse_options(response)
+        
+        # 添加到记忆
+        self.memory.append({"role": "ai", "content": response})
+        
+        return options
+    
+    def _parse_options(self, response: str) -> List[str]:
+        """
+        解析生成的选项
+        
+        Args:
+            response: AI生成的响应内容
+        
+        Returns:
+            List[str]: 纯文本选项列表
         """
         # 分割响应文本为行
         lines = response.strip().split('\n')
@@ -59,12 +114,12 @@ class OptionAgent:
             if not line:
                 continue
             
-            # 去除可能的编号前缀（如"1. "、"- "等）
-            if line[0].isdigit():
-                # 处理数字编号，如"1. 选项内容"
+            # 去除可能的编号前缀
+            if line and line[0].isdigit():
+                # 处理数字编号
                 option = line.split('.', 1)[1].strip() if '.' in line else line
-            elif line.startswith('-') or line.startswith('•') or line.startswith('*'):
-                # 处理符号前缀，如"- 选项内容"
+            elif line and (line.startswith('-') or line.startswith('•') or line.startswith('*')):
+                # 处理符号前缀
                 option = line[1:].strip()
             else:
                 # 直接使用行内容
@@ -76,43 +131,27 @@ class OptionAgent:
         
         # 确保选项数量在3-5个之间
         if len(options) < 3:
-            # 如果选项太少，返回默认选项
             options = [
-                "继续前进",
-                "仔细观察周围环境",
-                "与周围的人交谈"
+                "用对讲机给她唱情歌（五音不全版）",
+                "假装巡逻实则跟踪",
+                "让李大爷帮忙递情书（他老花眼）"
             ]
         elif len(options) > 5:
-            # 如果选项太多，只取前5个
             options = options[:5]
         
         return options
     
-    def generate_branch_options(self, scene, branch_count):
+    def reset_memory(self):
         """
-        为分支场景生成关键选项
-        
-        Args:
-            scene (str): 分支场景描述
-            branch_count (int): 当前分支计数
+        重置对话记忆
+        """
+        self.memory = []
+    
+    def get_memory(self) -> List[Dict[str, str]]:
+        """
+        获取对话记忆
         
         Returns:
-            list: 生成的分支选项列表
+            List[Dict[str, str]]: 对话记忆列表
         """
-        messages = [
-            {
-                "role": "system",
-                "content": "你是一个专业的文字冒险游戏选项生成器，擅长为分支场景生成关键选项。请根据以下分支场景生成3-5个重要的选项，这些选项将显著影响故事的走向，每个选项都应该代表一个不同的故事分支方向。选项应该具有转折性和重要性，能够让玩家感受到选择的重量。"
-            },
-            {
-                "role": "user",
-                "content": f"分支场景：{scene}\n\n当前分支计数：{branch_count}\n\n请生成3-5个关键选项，每个选项以简短的句子形式呈现，不要包含数字编号："
-            }
-        ]
-        
-        response = self.client.chat_completion(messages, temperature=0.8, max_tokens=500)
-        
-        # 解析生成的选项
-        options = self._parse_options(response)
-        
-        return options
+        return self.memory
